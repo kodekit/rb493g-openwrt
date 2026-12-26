@@ -1,0 +1,47 @@
+From 9bcd1df845305aa98bfb74fa1e1342c3802e768f Mon Sep 17 00:00:00 2001
+From: xiao bo <peterwillcn@gmail.com>
+Date: Sun, 8 Nov 2026 14:09:54 +0000
+Subject: [PATCH 06/11] ath79: rb4xx: request software ECC for the NAND
+
+The RB4xx NAND controller has no ECC engine of its own, so the driver asks
+for software Hamming, which is what the ar71xx driver used.  The algorithm
+has to be requested from the device tree as well: nand_scan_tail() takes
+chip->ecc.algo from the user configuration and overwrites whatever the
+driver set, so without it the probe fails with
+
+  WARNING: CPU: 0 PID: 1 at drivers/mtd/nand/raw/nand_base.c:5882
+  Unsupported ECC algorithm!
+
+and no NAND partition is registered at all.
+
+Put it in the shared 4xx dtsi so that the RB493G, which uses the same
+controller and now also binds rb4xx-nand, gets it too.
+
+Signed-off-by: xiao bo <peterwillcn@gmail.com>
+(cherry picked from commit e894f181bbe2de4c40807587c04e46a871d15961)
+---
+ .../ath79/dts/ar7100_mikrotik_routerboard-4xx.dtsi    | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/target/linux/ath79/dts/ar7100_mikrotik_routerboard-4xx.dtsi b/target/linux/ath79/dts/ar7100_mikrotik_routerboard-4xx.dtsi
+index 41629da7..26a349dc 100644
+--- a/target/linux/ath79/dts/ar7100_mikrotik_routerboard-4xx.dtsi
++++ b/target/linux/ath79/dts/ar7100_mikrotik_routerboard-4xx.dtsi
+@@ -121,6 +121,17 @@
+ 		nand {
+ 			compatible = "mikrotik,rb4xx-nand";
+ 
++			/*
++			 * The controller has no ECC engine of its own, so ask for
++			 * software Hamming, which is what the ar71xx driver used.
++			 * The algorithm has to come from the device tree as well:
++			 * nand_scan_tail() overwrites chip->ecc.algo from the user
++			 * configuration, and without it the probe fails with
++			 * "Unsupported ECC algorithm!" and no partition is
++			 * registered.
++			 */
++			nand-ecc-mode = "soft";
++
+ 			gpios = <&cpld_gpio 5 GPIO_ACTIVE_HIGH>, // ALE
+ 				<&cpld_gpio 6 GPIO_ACTIVE_HIGH>, // CLE
+ 				<&cpld_gpio 7 GPIO_ACTIVE_HIGH>, // nCE

@@ -1,0 +1,73 @@
+From cb744590a94e3a4656e1144d9f0acd19e643676b Mon Sep 17 00:00:00 2001
+From: xiao bo <peterwillcn@gmail.com>
+Date: Thu, 29 Oct 2026 02:57:19 +0000
+Subject: [PATCH 05/11] ath79: rb4xx: bind the CPLD sub-drivers through the
+ device tree
+
+The CPLD MFD registers its children with the vendor prefixed names
+"mikrotik,rb4xx-gpio" and "mikrotik,rb4xx-nand", plus the matching
+of_compatible, but the platform drivers answer to "rb4xx-gpio" and
+"rb4xx-nand" and have no of_match_table.  Nothing ever binds them:
+
+  /sys/bus/platform/drivers/rb4xx-gpio/        empty
+  /sys/class/gpio/gpiochip32                   missing
+  /proc/mtd                                    no kernel/ubi partitions
+  platform leds: deferred probe pending: leds-gpio: Failed to get GPIO '/leds/led1'
+
+so the GPIO expander and the NAND flash on these boards never come up and
+sysupgrade cannot find the kernel partition it has to write.
+
+Match the devices by compatible instead of by name.
+
+Signed-off-by: xiao bo <peterwillcn@gmail.com>
+(cherry picked from commit 2b18fc2578de90cc1451ae23aea144c3b380f533)
+---
+ target/linux/ath79/files/drivers/gpio/gpio-rb4xx.c         | 7 +++++++
+ target/linux/ath79/files/drivers/mtd/nand/raw/nand_rb4xx.c | 7 +++++++
+ 2 files changed, 14 insertions(+)
+
+diff --git a/target/linux/ath79/files/drivers/gpio/gpio-rb4xx.c b/target/linux/ath79/files/drivers/gpio/gpio-rb4xx.c
+index 299dc7d0..62c5907e 100644
+--- a/target/linux/ath79/files/drivers/gpio/gpio-rb4xx.c
++++ b/target/linux/ath79/files/drivers/gpio/gpio-rb4xx.c
+@@ -141,10 +141,17 @@ static int rb4xx_gpio_probe(struct platform_device *pdev)
+ 	return devm_gpiochip_add_data(&pdev->dev, &gpio->chip, gpio);
+ }
+ 
++static const struct of_device_id rb4xx_gpio_of_match[] = {
++	{ .compatible = "mikrotik,rb4xx-gpio" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, rb4xx_gpio_of_match);
++
+ static struct platform_driver rb4xx_gpio_driver = {
+ 	.probe = rb4xx_gpio_probe,
+ 	.driver = {
+ 		.name = "rb4xx-gpio",
++		.of_match_table = rb4xx_gpio_of_match,
+ 	},
+ };
+ 
+diff --git a/target/linux/ath79/files/drivers/mtd/nand/raw/nand_rb4xx.c b/target/linux/ath79/files/drivers/mtd/nand/raw/nand_rb4xx.c
+index e4751051..1039874b 100644
+--- a/target/linux/ath79/files/drivers/mtd/nand/raw/nand_rb4xx.c
++++ b/target/linux/ath79/files/drivers/mtd/nand/raw/nand_rb4xx.c
+@@ -222,11 +222,18 @@ static void rb4xx_nand_remove(struct platform_device *pdev)
+ 	nand_cleanup(&nand->chip);
+ }
+ 
++static const struct of_device_id rb4xx_nand_of_match[] = {
++	{ .compatible = "mikrotik,rb4xx-nand" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, rb4xx_nand_of_match);
++
+ static struct platform_driver rb4xx_nand_driver = {
+ 	.probe = rb4xx_nand_probe,
+ 	.remove_new = rb4xx_nand_remove,
+ 	.driver = {
+ 		.name = "rb4xx-nand",
++		.of_match_table = rb4xx_nand_of_match,
+ 	},
+ };
+ 

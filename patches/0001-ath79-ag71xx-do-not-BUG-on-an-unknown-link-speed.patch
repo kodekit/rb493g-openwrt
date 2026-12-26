@@ -1,0 +1,57 @@
+From 0a0a3bc64393805b0067b547f50a01a63b33ae6f Mon Sep 17 00:00:00 2001
+From: xiao bo <peterwillcn@gmail.com>
+Date: Wed, 28 Oct 2026 13:05:39 +0000
+Subject: [PATCH 01/11] ath79: ag71xx: do not BUG() on an unknown link speed
+
+The three speed switches in the legacy ag71xx driver call BUG() when
+ag->speed is neither 10, 100 nor 1000.  phylib can legitimately hand out
+SPEED_UNKNOWN (0) for a PHY that does not report a speed, which turns a
+cosmetic link-state oddity into a kernel panic.
+
+Log the condition once and leave the MAC configuration untouched instead
+of Panic'ing, so a misbehaving PHY or switch cannot take the router down.
+
+Signed-off-by: xiao bo <peterwillcn@gmail.com>
+(cherry picked from commit 28d537764d396ef6b485aed2657cb6d8fcbe6798)
+[use ag->speed, the local variable came with builtin-switch support, which 25.12
+does not have]
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Ts4cEjT6Biq8LjnSweiTox
+---
+ .../drivers/net/ethernet/atheros/ag71xx/ag71xx_main.c    | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/target/linux/ath79/files/drivers/net/ethernet/atheros/ag71xx/ag71xx_main.c b/target/linux/ath79/files/drivers/net/ethernet/atheros/ag71xx/ag71xx_main.c
+index f2d1e358..3196ba38 100644
+--- a/target/linux/ath79/files/drivers/net/ethernet/atheros/ag71xx/ag71xx_main.c
++++ b/target/linux/ath79/files/drivers/net/ethernet/atheros/ag71xx/ag71xx_main.c
+@@ -532,7 +532,8 @@ static void ath79_set_pllval(struct ag71xx *ag)
+ 		pll_val = ag->plldata[0];
+ 		break;
+ 	default:
+-		BUG();
++		pr_err_once("ag71xx: cannot set PLL for speed %d\n", ag->speed);
++		return;
+ 	}
+ 
+ 	if (pll_val)
+@@ -851,7 +852,8 @@ static void ath79_mii_ctrl_set_speed(struct ag71xx *ag)
+ 		mii_speed =  AR71XX_MII_CTRL_SPEED_1000;
+ 		break;
+ 	default:
+-		BUG();
++		pr_err_once("ag71xx: cannot set MII speed for %d\n", ag->speed);
++		return;
+ 	}
+ 
+ 	t = __raw_readl(ag->mii_base);
+@@ -903,7 +905,8 @@ __ag71xx_link_adjust(struct ag71xx *ag, bool update)
+ 		cfg2 |= MAC_CFG2_IF_10_100;
+ 		break;
+ 	default:
+-		BUG();
++		pr_err_once("%s: unsupported link speed %u\n",
++			    ag->dev->name, ag->speed);
+ 		return;
+ 	}
+ 

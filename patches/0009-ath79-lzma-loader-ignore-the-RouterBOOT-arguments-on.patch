@@ -1,0 +1,53 @@
+From 7eb0ce38559c68acac213a60657fb594d861d902 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 05:12:09 +0000
+Subject: [PATCH 09/11] ath79: lzma-loader: ignore the RouterBOOT arguments on
+ RB450G and RB493G
+
+RouterBOOT hands over its argument block at 0xa0872200, which is within the
+area the kernel is decompressed to as soon as the kernel is larger than
+8462848 bytes. That matches the RB493G, where 8396454 bytes was the largest
+kernel known to boot. The kernel then hangs in prom_init() after
+
+  Starting kernel at 80060000...
+
+Drop the arguments. The kernel only uses the command line from the device
+tree. Clear the environment pointer as well, prom_init() follows it to look
+for initrd_start.
+
+Based on commit 9c5e7644 of pull request 25014, extended to the RB493G.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Ts4cEjT6Biq8LjnSweiTox
+---
+ .../linux/ath79/image/lzma-loader/src/loader.c  | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/target/linux/ath79/image/lzma-loader/src/loader.c b/target/linux/ath79/image/lzma-loader/src/loader.c
+index 0213e945..baf1c722 100644
+--- a/target/linux/ath79/image/lzma-loader/src/loader.c
++++ b/target/linux/ath79/image/lzma-loader/src/loader.c
+@@ -263,6 +263,23 @@ void loader_main(unsigned long reg_a0, unsigned long reg_a1,
+ 	reg_a3 = 0;
+ #endif
+ 
++#if defined(CONFIG_BOARD_MIKROTIK_ROUTERBOARD_450G) || \
++    defined(CONFIG_BOARD_MIKROTIK_ROUTERBOARD_493G)
++	/*
++	 * RouterBOOT keeps its argument block just above 8 MiB, inside the
++	 * area the kernel has just been decompressed to. The kernel would
++	 * follow the stale argv and envp pointers from prom_init(), long before
++	 * there is a console, and hang without a word.
++	 *
++	 * The command line comes from the device tree, so nothing is lost by
++	 * dropping them.
++	 */
++	reg_a0 = 0;
++	reg_a1 = 0;
++	reg_a2 = 0;
++	reg_a3 = 0;
++#endif
++
+ 	kernel_entry = (void *) kernel_la;
+ 	kernel_entry(reg_a0, reg_a1, reg_a2, reg_a3);
+ }

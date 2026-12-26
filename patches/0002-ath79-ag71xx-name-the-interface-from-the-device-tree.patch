@@ -1,0 +1,40 @@
+From 80490217f1bc30a5bf5ce1be4a32ea08b1010dcb Mon Sep 17 00:00:00 2001
+From: xiao bo <peterwillcn@gmail.com>
+Date: Thu, 29 Oct 2026 01:44:35 +0000
+Subject: [PATCH 02/11] ath79: ag71xx: name the interface from the device tree
+ alias
+
+The netdev name came from the registration order, so it changed as soon as
+one of the MACs stopped deferring on its PHY.  Take the name from the
+ethernet<N> alias when one is present.
+
+Signed-off-by: xiao bo <peterwillcn@gmail.com>
+(cherry picked from commit 5ee370042647a14b4cb8d9e21907920c75e87f33)
+---
+ .../net/ethernet/atheros/ag71xx/ag71xx_main.c       | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/target/linux/ath79/files/drivers/net/ethernet/atheros/ag71xx/ag71xx_main.c b/target/linux/ath79/files/drivers/net/ethernet/atheros/ag71xx/ag71xx_main.c
+index 3196ba38..5c83c8c1 100644
+--- a/target/linux/ath79/files/drivers/net/ethernet/atheros/ag71xx/ag71xx_main.c
++++ b/target/linux/ath79/files/drivers/net/ethernet/atheros/ag71xx/ag71xx_main.c
+@@ -1504,6 +1504,19 @@ static int ag71xx_probe(struct platform_device *pdev)
+ 	if (!dev)
+ 		return -ENOMEM;
+ 
++	/*
++	 * Pin the interface name to the device tree alias so that the naming
++	 * does not depend on which MAC happens to probe first.  Boards where
++	 * one MAC defers on its PHY and the other does not would otherwise
++	 * swap eth0 and eth1 between boots.
++	 */
++	{
++		int id = of_alias_get_id(np, "ethernet");
++
++		if (id >= 0)
++			snprintf(dev->name, IFNAMSIZ, "eth%d", id);
++	}
++
+ 	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
+ 	if (!res)
+ 		return -EINVAL;

@@ -1,0 +1,130 @@
+From b2541cb76836ed05d5f0f9fa072d18032a31599f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 05:12:09 +0000
+Subject: [PATCH 10/11] ath79: ag71xx: register the MDIO driver before the MAC
+ driver
+
+The MAC driver populates its MDIO bus and connects to the PHY on it right
+away. With the MDIO driver not loaded yet the probe is deferred, and a MAC
+whose PHY sits on another bus overtakes it. On the RB493G, which has its
+second switch on a bit-banged bus, this swaps eth0 with eth1 as well as
+switch0 with switch1, so the VLANs are set up on the wrong switch.
+
+The order in the autoload file does not help, kmodloader sorts modules by
+name and only looks at their dependencies. Put both drivers into one module
+and register the MDIO driver first.
+
+Fixes: a8aef638 ("ath79: mikrotik: also compile AG71XX_LEGACY as a module")
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Ts4cEjT6Biq8LjnSweiTox
+---
+ package/kernel/linux/modules/netdevices.mk         |  5 ++---
+ .../drivers/net/ethernet/atheros/ag71xx/Makefile   |  2 +-
+ .../drivers/net/ethernet/atheros/ag71xx/ag71xx.h   |  2 ++
+ .../ethernet/atheros/ag71xx/ag71xx_legacy_mdio.c   |  5 +----
+ .../net/ethernet/atheros/ag71xx/ag71xx_main.c      | 14 ++++++++++++--
+ 5 files changed, 18 insertions(+), 10 deletions(-)
+
+diff --git a/package/kernel/linux/modules/netdevices.mk b/package/kernel/linux/modules/netdevices.mk
+index 7312b0ea..c55ecabc 100644
+--- a/package/kernel/linux/modules/netdevices.mk
++++ b/package/kernel/linux/modules/netdevices.mk
+@@ -52,9 +52,8 @@ define KernelPackage/ag71xx-legacy
+   KCONFIG:=CONFIG_AG71XX_LEGACY \
+ 	CONFIG_AG71XX_LEGACY_DEBUG=n \
+ 	CONFIG_AG71XX_LEGACY_DEBUG_FS=y
+-  FILES:=$(LINUX_DIR)/drivers/net/ethernet/atheros/ag71xx/ag71xx_legacy.ko \
+-	 $(LINUX_DIR)/drivers/net/ethernet/atheros/ag71xx/ag71xx_legacy_mdio.ko
+-  AUTOLOAD:=$(call AutoLoad,50,ag71xx-legacy ag71xx-legacy-mdio,1)
++  FILES:=$(LINUX_DIR)/drivers/net/ethernet/atheros/ag71xx/ag71xx_legacy.ko
++  AUTOLOAD:=$(call AutoLoad,50,ag71xx-legacy,1)
+ endef
+ 
+ $(eval $(call KernelPackage,ag71xx-legacy))
+diff --git a/target/linux/ath79/files/drivers/net/ethernet/atheros/ag71xx/Makefile b/target/linux/ath79/files/drivers/net/ethernet/atheros/ag71xx/Makefile
+index 86e47290..11a12b23 100644
+--- a/target/linux/ath79/files/drivers/net/ethernet/atheros/ag71xx/Makefile
++++ b/target/linux/ath79/files/drivers/net/ethernet/atheros/ag71xx/Makefile
+@@ -6,8 +6,8 @@ ag71xx_legacy-y	+= ag71xx_main.o
+ ag71xx_legacy-y	+= ag71xx_gmac.o
+ ag71xx_legacy-y	+= ag71xx_ethtool.o
+ ag71xx_legacy-y	+= ag71xx_phy.o
++ag71xx_legacy-y	+= ag71xx_legacy_mdio.o
+ 
+ ag71xx_legacy-$(CONFIG_AG71XX_LEGACY_DEBUG_FS)	+= ag71xx_legacy_debugfs.o
+ 
+-obj-$(CONFIG_AG71XX_LEGACY)	+= ag71xx_legacy_mdio.o
+ obj-$(CONFIG_AG71XX_LEGACY)	+= ag71xx_legacy.o
+diff --git a/target/linux/ath79/files/drivers/net/ethernet/atheros/ag71xx/ag71xx.h b/target/linux/ath79/files/drivers/net/ethernet/atheros/ag71xx/ag71xx.h
+index da716d94..7eeb901e 100644
+--- a/target/linux/ath79/files/drivers/net/ethernet/atheros/ag71xx/ag71xx.h
++++ b/target/linux/ath79/files/drivers/net/ethernet/atheros/ag71xx/ag71xx.h
+@@ -448,6 +448,8 @@ void ag71xx_ar7240_cleanup(struct ag71xx *ag);
+ 
+ int ag71xx_setup_gmac(struct device_node *np);
+ 
++extern struct platform_driver ag71xx_mdio_driver;
++
+ int ar7240sw_phy_read(struct mii_bus *mii, int addr, int reg);
+ int ar7240sw_phy_write(struct mii_bus *mii, int addr, int reg, u16 val);
+ 
+diff --git a/target/linux/ath79/files/drivers/net/ethernet/atheros/ag71xx/ag71xx_legacy_mdio.c b/target/linux/ath79/files/drivers/net/ethernet/atheros/ag71xx/ag71xx_legacy_mdio.c
+index 9ccba747..40705646 100644
+--- a/target/linux/ath79/files/drivers/net/ethernet/atheros/ag71xx/ag71xx_legacy_mdio.c
++++ b/target/linux/ath79/files/drivers/net/ethernet/atheros/ag71xx/ag71xx_legacy_mdio.c
+@@ -236,7 +236,7 @@ static const struct of_device_id ag71xx_mdio_match[] = {
+ 	{}
+ };
+ 
+-static struct platform_driver ag71xx_mdio_driver = {
++struct platform_driver ag71xx_mdio_driver = {
+ 	.probe		= ag71xx_mdio_probe,
+ 	.remove_new	= ag71xx_mdio_remove,
+ 	.driver = {
+@@ -244,6 +244,3 @@ static struct platform_driver ag71xx_mdio_driver = {
+ 		.of_match_table = ag71xx_mdio_match,
+ 	}
+ };
+-
+-module_platform_driver(ag71xx_mdio_driver);
+-MODULE_LICENSE("GPL");
+diff --git a/target/linux/ath79/files/drivers/net/ethernet/atheros/ag71xx/ag71xx_main.c b/target/linux/ath79/files/drivers/net/ethernet/atheros/ag71xx/ag71xx_main.c
+index 5c83c8c1..802375ef 100644
+--- a/target/linux/ath79/files/drivers/net/ethernet/atheros/ag71xx/ag71xx_main.c
++++ b/target/linux/ath79/files/drivers/net/ethernet/atheros/ag71xx/ag71xx_main.c
+@@ -1786,6 +1786,15 @@ static struct platform_driver ag71xx_driver = {
+ 	}
+ };
+ 
++/*
++ * A MAC populates its MDIO bus while probing and connects to the PHY on it
++ * right away, so the MDIO driver has to be there first.
++ */
++static struct platform_driver * const ag71xx_drivers[] = {
++	&ag71xx_mdio_driver,
++	&ag71xx_driver,
++};
++
+ static int __init ag71xx_module_init(void)
+ {
+ 	int ret;
+@@ -1794,7 +1803,8 @@ static int __init ag71xx_module_init(void)
+ 	if (ret)
+ 		goto err_out;
+ 
+-	ret = platform_driver_register(&ag71xx_driver);
++	ret = platform_register_drivers(ag71xx_drivers,
++					ARRAY_SIZE(ag71xx_drivers));
+ 	if (ret)
+ 		goto err_debugfs_exit;
+ 
+@@ -1808,7 +1818,7 @@ err_out:
+ 
+ static void __exit ag71xx_module_exit(void)
+ {
+-	platform_driver_unregister(&ag71xx_driver);
++	platform_unregister_drivers(ag71xx_drivers, ARRAY_SIZE(ag71xx_drivers));
+ 	ag71xx_debugfs_root_exit();
+ }
+ 

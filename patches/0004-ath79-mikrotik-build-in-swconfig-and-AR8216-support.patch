@@ -1,0 +1,68 @@
+From 802bad82210fbb0e2ccc027a6f8fa51b8b5f6f62 Mon Sep 17 00:00:00 2001
+From: xiao bo <peterwillcn@gmail.com>
+Date: Wed, 28 Oct 2026 12:21:17 +0000
+Subject: [PATCH 04/11] ath79: mikrotik: build in swconfig and AR8216 support
+
+The RB4xx boards use an AR8316 switch managed through swconfig, but the
+subtarget builds both CONFIG_SWCONFIG and CONFIG_AR8216_PHY as modules.
+
+The AR8316 port PHYs report 0x004dd041, the same ID as the AR9331 built-in
+PHY, so ar8xxx and at803x both match them and whichever registers first
+wins.  With ar8xxx as a module it loses that race: the switch is never
+registered and the port 4 PHY stays with the generic PHY driver, which
+flaps the CPU link and never applies the AR8316 RGMII workaround.
+
+Building ar8xxx in settles the order.  hack-6.18/700-swconfig_switch_
+drivers.patch adds it to drivers/net/phy/Makefile at line 23, while the
+qcom/ subdirectory providing at803x is added at line 91, so the ar8xxx PHY
+driver registers first and keeps mdio.0:00 and mdio.0:04, as it did on
+ar71xx where CONFIG_AR8216_PHY was y.
+
+kmod-switch-ar8xxx is dropped from DEFAULT_PACKAGES as there is no module
+left to package; the userspace swconfig tool still comes from the
+target-wide default packages.
+
+Boards in the same subtarget that drive their switch through DSA are not
+affected: ar8216_init() skips the registration when the device tree
+contains one of the known DSA switch compatibles.
+
+Signed-off-by: xiao bo <peterwillcn@gmail.com>
+(cherry picked from commit 03d3638fc20bae59ede25eaf77e93cc66b8023b4)
+---
+ target/linux/ath79/mikrotik/config-default | 4 ++--
+ target/linux/ath79/mikrotik/target.mk      | 2 +-
+ 2 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/target/linux/ath79/mikrotik/config-default b/target/linux/ath79/mikrotik/config-default
+index 2c56b721..65f74b4a 100644
+--- a/target/linux/ath79/mikrotik/config-default
++++ b/target/linux/ath79/mikrotik/config-default
+@@ -1,5 +1,5 @@
+ # CONFIG_AG71XX_LEGACY is not set
+-# CONFIG_AR8216_PHY is not set
++CONFIG_AR8216_PHY=y
+ CONFIG_CRC16=y
+ CONFIG_CRYPTO_DEFLATE=y
+ CONFIG_CRYPTO_HASH_INFO=y
+@@ -42,7 +42,7 @@ CONFIG_PHYLINK=y
+ CONFIG_REGULATOR_FIXED_VOLTAGE=y
+ CONFIG_SGL_ALLOC=y
+ CONFIG_SPI_RB4XX=y
+-# CONFIG_SWCONFIG is not set
++CONFIG_SWCONFIG=y
+ CONFIG_UBIFS_FS=y
+ CONFIG_WATCHDOG_CORE=y
+ CONFIG_XXHASH=y
+diff --git a/target/linux/ath79/mikrotik/target.mk b/target/linux/ath79/mikrotik/target.mk
+index 0d314e8a..c1269e50 100644
+--- a/target/linux/ath79/mikrotik/target.mk
++++ b/target/linux/ath79/mikrotik/target.mk
+@@ -3,7 +3,7 @@ FEATURES += minor nand
+ KERNELNAME := vmlinux vmlinuz
+ IMAGES_DIR := ../../..
+ 
+-DEFAULT_PACKAGES += kmod-ag71xx-legacy kmod-switch-ar8xxx wpad-basic-mbedtls yafut
++DEFAULT_PACKAGES += kmod-ag71xx-legacy wpad-basic-mbedtls yafut
+ 
+ define Target/Description
+ 	Build firmware images for MikroTik devices based on Qualcomm Atheros
