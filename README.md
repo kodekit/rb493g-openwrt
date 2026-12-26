@@ -40,11 +40,15 @@ Check them with `sha256sum -c sha256sums` in `images/`.
    swconfig list            # two switches
    ```
 
-   Save the old contents if you want to be able to go back:
+   Save the boot flash, `mtd0`. It holds RouterBOOT and the MAC address and
+   serial number of the board. The file must be 65536 bytes long:
 
    ```
-   ssh root@192.168.1.1 'cat /dev/mtd0ro' > booter.bin
+   ssh root@192.168.1.1 'cat /dev/mtd0ro' > routerboot-flash.bin
    ```
+
+   This does not save RouterOS or an old OpenWrt on the NAND, the next step
+   overwrites them.
 
 4. **Install:**
 
@@ -58,8 +62,8 @@ Check them with `sha256sum -c sha256sums` in `images/`.
 
 5. If you changed the boot device permanently, set it back to NAND.
 
-If the kernel on NAND does not start, nothing is lost: RouterBOOT is on a
-separate flash chip that is not written, boot the initramfs again.
+If the kernel on NAND does not start, boot the initramfs again: RouterBOOT is on
+a separate flash chip that the installation does not write to.
 
 ## Ports
 
